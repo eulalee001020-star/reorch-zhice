@@ -153,7 +153,7 @@ async def test_rush_order_uses_the_approved_snapshot_and_meets_the_due_date(clie
             o for o in plan.schedule_detail.work_orders if o.work_order_id == "WO-DEMO-RUSH"
         )
         machine, quality = order.operations
-        assert machine.start_time >= datetime.fromisoformat("2026-05-14T13:20:00+08:00")
+        assert machine.start_time >= datetime.fromisoformat("2026-05-14T13:20:30+08:00")
         assert machine.resource_id == "M-03"
         assert quality.start_time >= machine.end_time
 
@@ -206,6 +206,12 @@ async def test_rework_blocks_downstream_and_cannot_shorten_approved_step(client)
     )
     assert response.status_code == 400
     assert "approved duration" in response.text
+    response = await client.post(
+        f"/api/v1/incidents/{result.incident_id}/sandbox-writeback",
+        json={"decision_record_id": result.decision_record_id},
+    )
+    assert response.status_code == 200
+    assert any(item["operation_id"] == "REWORK-001" for item in response.json()["instructions"])
     response = await client.post(
         f"/api/v1/incidents/{result.incident_id}/sandbox-writeback",
         json={

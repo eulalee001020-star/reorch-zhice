@@ -169,7 +169,8 @@ def baseline_candidate(prepared: PreparedRecovery) -> CandidatePlan | None:
                     update={
                         "start_time": item.new_start,
                         "end_time": item.new_end,
-                        "is_affected": item.is_direct,
+                        "is_affected": item.is_direct
+                        or operation.operation_id in context.inserted_operation_ids,
                         "is_adjusted": changed,
                     }
                 )

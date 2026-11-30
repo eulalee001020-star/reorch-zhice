@@ -369,7 +369,7 @@ async def seed_approved_work(
                     "operation_id": "RUSH-CNC",
                     "resource_id": "M-03",
                     "duration_minutes": 40,
-                    "material_ready_at": "2026-05-14T13:20:00+08:00",
+                    "material_ready_at": "2026-05-14T13:20:30+08:00",
                 },
                 {
                     "operation_id": "RUSH-QC",

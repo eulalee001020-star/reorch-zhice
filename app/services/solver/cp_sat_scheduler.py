@@ -19,6 +19,7 @@ import logging
 import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from math import ceil, floor
 from typing import Any
 
 from ortools.sat.python import cp_model
@@ -889,7 +890,8 @@ class CpSatFjspScheduler:
                 latest_release = max(latest_release, int((moment - origin).total_seconds() // 60))
         for row in raw.get("operation_release_constraints") or []:
             latest_release = max(
-                latest_release, _datetime_offset_minutes(row.get("release_at"), origin)
+                latest_release,
+                _datetime_offset_minutes(row.get("release_at"), origin, round_up=True),
             )
         release_slack = max(0, latest_release - baseline)
         return max(
@@ -976,7 +978,10 @@ class CpSatFjspScheduler:
         for row in raw.get("operation_release_constraints", []) or []:
             op_id = str(row.get("operation_id", ""))
             if op_id in starts:
-                model.Add(starts[op_id] >= _datetime_offset_minutes(row.get("release_at"), origin))
+                model.Add(
+                    starts[op_id]
+                    >= _datetime_offset_minutes(row.get("release_at"), origin, round_up=True)
+                )
 
     @staticmethod
     def _add_operation_deadline_constraints(
@@ -1482,7 +1487,7 @@ class CpSatFjspScheduler:
         return resources
 
 
-def _datetime_offset_minutes(value: Any, origin: datetime) -> int:
+def _datetime_offset_minutes(value: Any, origin: datetime, *, round_up: bool = False) -> int:
     if not value:
         return 0
     try:
@@ -1492,7 +1497,8 @@ def _datetime_offset_minutes(value: Any, origin: datetime) -> int:
             dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     except Exception:
         return 0
-    return max(0, int((dt - origin).total_seconds() // 60))
+    rounding = ceil if round_up else floor
+    return max(0, rounding((dt - origin).total_seconds() / 60))
 
 
 def _as_list(value: Any) -> list[str]:

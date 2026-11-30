@@ -12,7 +12,7 @@ from app.models.enums import StrategyType
 from app.models.impact import ImpactReport
 from app.models.schedule import Operation, ScheduleDetail, ScheduleSnapshot, WorkOrder
 from app.services.constraints.operational_constraint_validator import OperationalConstraintValidator
-from app.services.solver.cp_sat_scheduler import CpSatFjspScheduler
+from app.services.solver.cp_sat_scheduler import CpSatFjspScheduler, _datetime_offset_minutes
 from app.services.solver.schedule_objective import evaluate_schedule
 
 
@@ -86,7 +86,7 @@ class ConstraintAwareSsgsScheduler:
         raw = snapshot.raw_data or {}
 
         release_by_op = _time_constraint_map(
-            raw.get("operation_release_constraints", []), "release_at", origin, max
+            raw.get("operation_release_constraints", []), "release_at", origin, max, round_up=True
         )
         deadline_by_op = _time_constraint_map(
             raw.get("operation_deadline_constraints", []), "deadline_at", origin, min
@@ -857,13 +857,15 @@ def _time_constraint_map(
     field: str,
     origin: datetime,
     reducer,
+    *,
+    round_up: bool = False,
 ) -> dict[str, int]:
     result: dict[str, int] = {}
     for row in rows or []:
         operation_id = str(row.get("operation_id", ""))
         if not operation_id:
             continue
-        value = _datetime_offset(row.get(field), origin)
+        value = _datetime_offset_minutes(row.get(field), origin, round_up=round_up)
         if operation_id in result:
             result[operation_id] = reducer(result[operation_id], value)
         else:
