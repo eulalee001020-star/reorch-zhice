@@ -1,6 +1,8 @@
 # 文档索引
 
-文档按四类组织。每类先读“从这里开始”的一两篇，其余按需查阅。
+[AI 应用能力文档](portfolio/ai_application_capability.md) · [决策架构与代码入口](architecture/decision_flow.md) · [Odoo 联调](integration/odoo_sandbox_validation.md)
+
+以下为产品、架构、验证和演示资料索引。
 
 ## 产品
 

@@ -12,11 +12,15 @@ export enum IncidentSeverity {
 export enum IncidentType {
   EQUIPMENT_FAILURE = 'equipment_failure',
   MATERIAL_SHORTAGE = 'material_shortage',
+  RUSH_ORDER = 'rush_order',
+  QUALITY_REWORK = 'quality_rework',
 }
 
 export const INCIDENT_TYPE_LABELS: Record<string, string> = {
   [IncidentType.EQUIPMENT_FAILURE]: '设备故障',
   [IncidentType.MATERIAL_SHORTAGE]: '物料短缺',
+  [IncidentType.RUSH_ORDER]: '急单插入',
+  [IncidentType.QUALITY_REWORK]: '质量返工',
 };
 
 export function incidentTypeLabel(type: string): string {

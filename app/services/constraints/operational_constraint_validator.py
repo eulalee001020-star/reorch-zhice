@@ -110,7 +110,10 @@ class OperationalConstraintValidator:
         schedule: ScheduleDetail,
         snapshot: ScheduleSnapshot,
     ) -> list[ConstraintViolation]:
-        expected = {op.operation_id for wo in snapshot.work_orders for op in wo.operations}
+        canonical = {op.operation_id: op for wo in snapshot.work_orders for op in wo.operations}
+        expected = set(canonical)
+        context = (snapshot.raw_data or {}).get("recovery_context") or {}
+        inserted = set(context.get("inserted_operation_ids") or [])
         observed_ids = [op.operation_id for wo in schedule.work_orders for op in wo.operations]
         observed = set(observed_ids)
         violations: list[ConstraintViolation] = []
@@ -142,6 +145,19 @@ class OperationalConstraintValidator:
                         )
                     )
                 seen.add(operation.operation_id)
+                if operation.operation_id in inserted:
+                    original = canonical[operation.operation_id]
+                    if (
+                        operation.end_time - operation.start_time
+                        != original.end_time - original.start_time
+                    ):
+                        violations.append(
+                            _violation(
+                                "approved_operation_duration",
+                                operation,
+                                "Inserted work must retain its approved duration",
+                            )
+                        )
                 if operation.end_time <= operation.start_time:
                     violations.append(
                         _violation(

@@ -71,7 +71,7 @@ const DecisionWorkbench: React.FC = () => {
                 <DispatchImpactPanel />
               </div>
               <div style={{ marginTop: 12 }}>
-                <ConfirmationPanel />
+                <ConfirmationPanel key={incidentContextId} />
               </div>
             </>
           )}
@@ -174,7 +174,7 @@ const DecisionWorkbench: React.FC = () => {
 
           {/* Right column: confirmation panel */}
           <Col span={6}>
-            <ConfirmationPanel />
+            <ConfirmationPanel key={incidentContextId} />
           </Col>
         </Row>
       </Content>

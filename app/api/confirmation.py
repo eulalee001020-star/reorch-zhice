@@ -36,10 +36,10 @@ from app.services.governance.export_service import ExportService
 from app.services.governance.writeback_module import WritebackModule
 from app.services.governance.writeback_policy import WritebackPolicy, WritebackPolicyError
 from app.services.storage.persistence import (
-    fetch_any_snapshot,
     fetch_decision_record_by_id,
     fetch_decision_record_by_incident,
     fetch_execution_result_by_incident,
+    fetch_incident,
     fetch_plan_recommendation,
     fetch_writeback_job_by_incident,
     list_candidate_plans_from_db,
@@ -149,7 +149,13 @@ async def confirm_plan(
     body: ConfirmRequestBody,
     current_user: CurrentUser = Depends(get_optional_current_user),
 ) -> ConfirmResponse:
-    from app.api.analysis import _impact_report_cache, _snapshot_store, _strategy_cache
+    from app.api.analysis import (
+        _impact_report_cache,
+        _strategy_cache,
+        current_snapshot,
+        prepare_incident_recovery,
+        snapshot_for_incident,
+    )
     from app.api.solver import _candidate_plans_store, _recommendation_store
 
     key = str(incident_id)
@@ -168,27 +174,19 @@ async def confirm_plan(
             detail=f"No candidate plans for incident {incident_id}. Trigger solve first.",
         )
 
-    # 2. Find snapshot
-    snapshot = None
-    for snap in _snapshot_store.values():
-        snapshot = snap
-        break
-    if snapshot is None:
-        snapshot = await fetch_any_snapshot()
-        if snapshot is not None:
-            _snapshot_store[str(snapshot.snapshot_id)] = snapshot
+    # 2. Reconstruct the constraints against the approved snapshot.
+    from app.api.incidents import _incident_store
+    from app.services.intake.recovery_planning import MATERIAL_OPTION_SUBSTITUTE
+
+    incident = _incident_store.get(key)
+    if incident is None:
+        incident = await fetch_incident(incident_id)
+    snapshot = await snapshot_for_incident(incident) if incident else await current_snapshot()
     if snapshot is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="No ScheduleSnapshot available.",
         )
-
-    # 2b. Validate against the same facts the plan was solved on
-    from app.api.analysis import prepare_incident_recovery
-    from app.api.incidents import _incident_store
-    from app.services.intake.recovery_planning import MATERIAL_OPTION_SUBSTITUTE
-
-    incident = _incident_store.get(key)
     if incident is not None:
         chosen = next((p for p in candidates if p.plan_id == body.selected_plan_id), None)
         uses_substitute = (
@@ -414,6 +412,9 @@ async def sandbox_writeback(
             approved_by=current_user.user_id if current_user.user_id != "system" else None,
             claim_boundary="No external system was changed; this is a sandbox instruction preview.",
         )
+
+    if plan.solver_chain.key_parameters.get("inserted_operation_ids"):
+        raise HTTPException(status_code=409, detail="Inserted routes are available as drafts only")
 
     adapter_id = body.adapter_id or settings.integration.writeback_adapter_id
     certification_id = body.certification_id or ""

@@ -12,7 +12,7 @@
  * Requirements: 13.1-13.12, 31.4, 31.7
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   App as AntdApp,
   Card,
@@ -43,7 +43,7 @@ import {
   useAuthStore,
 } from '@/stores';
 import { ConfirmAction, type SandboxWritebackResponse } from '@/types';
-import { confirmPlan, runSandboxWriteback } from '@/api';
+import { confirmPlan, getDecisionRecord, runSandboxWriteback } from '@/api';
 import { exportDecisionPdf, exportDecisionExcel } from '@/api/exports';
 
 const { TextArea } = Input;
@@ -70,6 +70,23 @@ export const ConfirmationPanel: React.FC = () => {
   const [adjustments, setAdjustments] = useState<Record<string, unknown>[]>([]);
   const [exportLoading, setExportLoading] = useState<string | null>(null);
   const [decisionRecordId, setDecisionRecordId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!incidentContextId) return;
+    let active = true;
+    getDecisionRecord(incidentContextId).then((record) => {
+      if (!active || record.is_override) return;
+      setDecisionRecordId(record.decision_record_id);
+      setConfirmedAction(
+        record.is_manual_adjusted ? ConfirmAction.ACCEPT_WITH_ADJUSTMENT : ConfirmAction.ACCEPT,
+      );
+      setMode('confirmed');
+    }).catch(() => {
+      // An incident awaiting confirmation has no decision record yet.
+    });
+    return () => { active = false; };
+  }, [incidentContextId]);
+
 
   if (!incidentContextId) {
     return (
@@ -177,6 +194,13 @@ export const ConfirmationPanel: React.FC = () => {
           showIcon
           style={{ marginBottom: 12 }}
         />
+        {decisionRecordId && (
+          <Descriptions size="small" column={1}>
+            <Descriptions.Item label="决策记录">
+              <code style={{ overflowWrap: 'anywhere' }}>{decisionRecordId}</code>
+            </Descriptions.Item>
+          </Descriptions>
+        )}
         {confirmedAction !== ConfirmAction.REJECT_AND_RESELECT && (
           <div style={{ marginBottom: 12 }}>
             <Button

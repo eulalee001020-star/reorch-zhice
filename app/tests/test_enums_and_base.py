@@ -45,8 +45,12 @@ class TestIncidentType:
     def test_material_shortage(self):
         assert IncidentType.MATERIAL_SHORTAGE.value == "material_shortage"
 
+    def test_inserted_work_types(self):
+        assert IncidentType.RUSH_ORDER.value == "rush_order"
+        assert IncidentType.QUALITY_REWORK.value == "quality_rework"
+
     def test_member_count(self):
-        assert len(IncidentType) == 2
+        assert len(IncidentType) == 4
 
 
 class TestIncidentStatus:

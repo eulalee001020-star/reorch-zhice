@@ -30,6 +30,7 @@ from app.models.solver import (
     ConstraintValidationReport,
 )
 from app.services.constraints.constraint_validator import ConstraintValidator
+from app.services.constraints.operational_constraint_validator import OperationalConstraintValidator
 
 logger = logging.getLogger(__name__)
 
@@ -184,6 +185,8 @@ class ConfirmationModule:
         is_override = False
         override_reason: str | None = None
         constraint_report: ConstraintValidationReport
+        recovery_context = (snapshot.raw_data or {}).get("recovery_context") or {}
+        has_inserted_work = bool(recovery_context.get("inserted_operation_ids"))
 
         if request.action == ConfirmAction.ACCEPT:
             # Straight acceptance — use existing constraint report
@@ -198,15 +201,14 @@ class ConfirmationModule:
                 selected_plan.schedule_detail, request.adjustments or []
             )
 
-            # Re-validate constraints (Req 7.3, 7.4)
-            constraint_report = self._validator.validate_microadjustment(
-                original_plan=selected_plan,
-                adjusted_schedule=adjusted_schedule,
-                snapshot=snapshot,
-            )
-
-            if not constraint_report.is_feasible:
-                raise ConstraintViolationError(constraint_report)
+            if not has_inserted_work:
+                constraint_report = self._validator.validate_microadjustment(
+                    original_plan=selected_plan,
+                    adjusted_schedule=adjusted_schedule,
+                    snapshot=snapshot,
+                )
+                if not constraint_report.is_feasible:
+                    raise ConstraintViolationError(constraint_report)
 
             # New plan version ID
             confirmed_plan_id = uuid4()
@@ -229,6 +231,20 @@ class ConfirmationModule:
 
         else:
             raise ValueError(f"Unknown confirm action: {request.action}")
+
+        if has_inserted_work:
+            constraint_report = OperationalConstraintValidator().validate(
+                confirmed_plan.schedule_detail,
+                snapshot,
+                frozen_operation_ids=recovery_context["frozen_operation_ids"],
+            )
+            if not constraint_report.is_feasible:
+                raise ConstraintViolationError(constraint_report)
+
+        if is_manual_adjusted:
+            confirmed_plan = confirmed_plan.model_copy(
+                update={"constraint_report": constraint_report}
+            )
 
         # Build DecisionRecord (Req 7.6)
         decision_record = self._build_decision_record(

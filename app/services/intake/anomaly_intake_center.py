@@ -20,6 +20,7 @@ from app.models.enums import (
     ReportSource,
 )
 from app.models.incident import Incident, IncidentCreateRequest
+from app.services.intake.inserted_work import parse_inserted_work
 
 logger = logging.getLogger(__name__)
 
@@ -123,6 +124,7 @@ class AnomalyIntakeCenter:
         """
         # --- Step 1: Validate required fields ---
         self._validate_required_fields(request)
+        parse_inserted_work(request.incident_type, request.raw_payload)
 
         # --- Step 2: Validate report source ---
         self._validate_source(request.report_source)
@@ -180,6 +182,12 @@ class AnomalyIntakeCenter:
         existing incident is returned as the primary event.
         """
         dedup_key = f"{_DEDUP_KEY_PREFIX}{incident.resource_id}"
+        approved = parse_inserted_work(incident.incident_type, incident.raw_payload)
+        if approved is not None:
+            # An approval identifies one route change on one snapshot.
+            dedup_key += (
+                f":{incident.incident_type}:{approved.schedule_snapshot_id}:{approved.approval_ref}"
+            )
 
         existing_data = await self._redis.get(dedup_key)
         if existing_data is not None:

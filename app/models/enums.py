@@ -25,6 +25,8 @@ class IncidentType(str, Enum):
 
     EQUIPMENT_FAILURE = "equipment_failure"
     MATERIAL_SHORTAGE = "material_shortage"
+    RUSH_ORDER = "rush_order"
+    QUALITY_REWORK = "quality_rework"
 
 
 class IncidentStatus(str, Enum):
