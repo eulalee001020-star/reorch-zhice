@@ -25,6 +25,7 @@ from app.models.enums import GoalMode
 from app.models.recommendation import PlanSelectionOutput
 from app.models.schedule import ScheduleDetail
 from app.models.solver import CandidatePlan, SolverChain
+from app.services.intake.inserted_work import RecoveryInputError
 from app.services.intake.recovery_flow import solve_with_recovery
 from app.services.supply.shortage import ShortageEventError
 
@@ -83,12 +84,11 @@ class RecommendRequest(BaseModel):
 async def solve_incident(
     incident_id: UUID, body: SolveRequest | None = None
 ) -> list[CandidatePlan]:
-    from app.api.analysis import _impact_report_cache, _snapshot_store, _strategy_cache
+    from app.api.analysis import _impact_report_cache, _strategy_cache, snapshot_for_incident
     from app.api.incidents import _incident_store
     from app.services.solver.hybrid_solver import HybridSolver
     from app.services.solver.solver_policy_orchestrator import SolverPolicyOrchestrator
     from app.services.storage.persistence import (
-        fetch_any_snapshot,
         fetch_impact_report,
         fetch_incident,
         fetch_strategy_recommendation,
@@ -134,14 +134,7 @@ async def solve_incident(
         )
 
     # 4. Find snapshot
-    snapshot = None
-    for snap in _snapshot_store.values():
-        snapshot = snap
-        break
-    if snapshot is None:
-        snapshot = await fetch_any_snapshot()
-        if snapshot is not None:
-            _snapshot_store[str(snapshot.snapshot_id)] = snapshot
+    snapshot = await snapshot_for_incident(incident)
     if snapshot is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -175,7 +168,7 @@ async def solve_incident(
             bundle=bundle,
             solver=HybridSolver(),
         )
-    except ShortageEventError as exc:
+    except (ShortageEventError, RecoveryInputError) as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
         ) from exc
@@ -306,7 +299,7 @@ async def recommend_plan(
     incident_id: UUID,
     body: RecommendRequest | None = None,
 ) -> PlanSelectionOutput:
-    from app.api.analysis import _snapshot_store
+    from app.api.analysis import snapshot_for_incident
     from app.api.incidents import _incident_store
     from app.services.recommendation.plan_quality_gate import PlanQualityGate
     from app.services.recommendation.plan_recommendation_engine import (
@@ -315,7 +308,6 @@ async def recommend_plan(
     )
     from app.services.recommendation.plan_selection_input_builder import PlanSelectionInputBuilder
     from app.services.storage.persistence import (
-        fetch_any_snapshot,
         fetch_incident,
         list_candidate_plans_from_db,
         persist_plan_recommendation,
@@ -368,15 +360,8 @@ async def recommend_plan(
         )
 
     # 3. Find snapshot
-    snapshot_id = None
-    for snap in _snapshot_store.values():
-        snapshot_id = snap.snapshot_id
-        break
-    if snapshot_id is None:
-        snapshot = await fetch_any_snapshot()
-        if snapshot is not None:
-            snapshot_id = snapshot.snapshot_id
-    if snapshot_id is None:
+    snapshot = await snapshot_for_incident(incident)
+    if snapshot is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="No ScheduleSnapshot available.",
@@ -392,7 +377,7 @@ async def recommend_plan(
     # 5. Build PlanSelectionInput via builder
     selection_input = PlanSelectionInputBuilder.build(
         incident=incident,
-        snapshot_id=snapshot_id,
+        snapshot_id=snapshot.snapshot_id,
         candidates=candidates,
         goal_mode=goal_mode,
         manual_weights=manual_weights,

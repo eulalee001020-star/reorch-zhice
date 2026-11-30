@@ -23,8 +23,6 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["dispatch"])
 
-# Compatibility cache for local-demo reset; durable reads use the operational store.
-_dispatch_store: dict[str, DispatchSnapshot] = {}
 
 ORIGINAL_LABEL = "原计划"
 BASELINE_LABEL = "只顺延不调整"
@@ -87,7 +85,6 @@ async def create_dispatch_snapshot(body: DispatchSnapshot) -> DispatchSnapshot:
         )
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    _dispatch_store[str(body.dispatch_snapshot_id)] = body
     logger.info("Dispatch snapshot stored: %s", body.dispatch_snapshot_id)
     return body
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import sys
+import tempfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -23,17 +24,22 @@ if str(REPO_ROOT) not in sys.path:
 import httpx  # noqa: E402
 import uvicorn  # noqa: E402
 
+from app.core.config import settings  # noqa: E402
 from app.main import app  # noqa: E402
 from app.services.validation.local_demo import (  # noqa: E402
     reset_in_memory_state,
     walk,
     walk_material,
+    walk_rework,
+    walk_rush,
 )
 
 PLANNER_KEY = "planner-key-001"
 SCENARIOS = {
     "equipment": ("设备故障：M-03 停机 4 小时", walk),
     "material": ("供应延期：轴承到货推迟到次日", walk_material),
+    "rush": ("急单插入：两道工序竞争现有产能", walk_rush),
+    "rework": ("质量返工：包装前插入返工工序", walk_rework),
 }
 
 
@@ -55,7 +61,7 @@ async def _run(scenarios: list[str], serve: bool, host: str, port: int) -> int:
     if not serve:
         return 0
     print(f"\nAPI 已保留在 http://{host}:{port} ，演示账号 planner / planner123")
-    print("另开一个终端运行: cd frontend && npm install && npm run dev")
+    print("另开一个终端运行: cd frontend && npm ci && npm run dev")
     server = uvicorn.Server(uvicorn.Config(app, host=host, port=port, log_level="warning"))
     await server.serve()
     return 0
@@ -69,7 +75,9 @@ def main() -> int:
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args()
     scenarios = list(SCENARIOS) if args.scenario == "all" else [args.scenario]
-    return asyncio.run(_run(scenarios, args.serve, args.host, args.port))
+    with tempfile.TemporaryDirectory(prefix="reorch-demo-") as demo_dir:
+        settings.runtime.database_url = f"sqlite+pysqlite:///{demo_dir}/planning.db"
+        return asyncio.run(_run(scenarios, args.serve, args.host, args.port))
 
 
 if __name__ == "__main__":

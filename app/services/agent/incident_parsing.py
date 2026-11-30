@@ -84,6 +84,14 @@ def _parse_report_source(value: str) -> ReportSource:
         return ReportSource.MANUAL
 
 
+def _required_event_evidence(incident_type: str) -> str:
+    return {
+        "material_shortage": "Submit confirmed item and supply event details before solving.",
+        "urgent_order_insert": "Submit the approved rush order, route and schedule snapshot before solving.",
+        "quality_rework": "Submit the approved rework step and affected schedule snapshot before solving.",
+    }.get(incident_type, "This event type requires manual review before solving.")
+
+
 def _parsed_incident_from_llm(data: dict) -> _ParsedIncident | None:
     incident_type = str(data.get("incident_type") or "unknown")
     if incident_type not in INCIDENT_TYPES:
@@ -108,12 +116,7 @@ def _parsed_incident_from_llm(data: dict) -> _ParsedIncident | None:
     confidence = max(0.0, min(confidence, 0.98))
 
     supported_by_solver = incident_type == "machine_down"
-    unsupported_reason = data.get("unsupported_reason")
-    if not supported_by_solver and not unsupported_reason:
-        unsupported_reason = (
-            "Current PoC solver supports machine_down via equipment_failure; "
-            f"{incident_type} needs customer adapter/rule extension before auto-solving."
-        )
+    unsupported_reason = None if supported_by_solver else _required_event_evidence(incident_type)
     if supported_by_solver and resource_id is None:
         unsupported_reason = "Missing machine/resource id."
 
@@ -157,10 +160,7 @@ def _parse_incident_text(text: str) -> _ParsedIncident:
 
     unsupported_reason: str | None = None
     if not supported_by_solver:
-        unsupported_reason = (
-            "Current PoC solver supports machine_down via equipment_failure; "
-            f"{incident_type} needs customer adapter/rule extension before auto-solving."
-        )
+        unsupported_reason = _required_event_evidence(incident_type)
     elif resource_id is None:
         unsupported_reason = "Missing machine/resource id."
 

@@ -26,6 +26,7 @@ from app.services.intake.anomaly_intake_center import (
     IntakeValidationError,
     SourceNotAllowedError,
 )
+from app.services.intake.inserted_work import RecoveryInputError
 from app.services.storage.persistence import (
     fetch_incident,
     list_incidents_from_db,
@@ -127,6 +128,8 @@ async def create_incident(
                 "missing_fields": exc.missing_fields,
             },
         ) from exc
+    except RecoveryInputError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except SourceNotAllowedError as exc:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

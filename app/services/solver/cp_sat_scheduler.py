@@ -887,6 +887,10 @@ class CpSatFjspScheduler:
             moment = _parse_datetime_or_none(row.get("window_end"))
             if moment is not None:
                 latest_release = max(latest_release, int((moment - origin).total_seconds() // 60))
+        for row in raw.get("operation_release_constraints") or []:
+            latest_release = max(
+                latest_release, _datetime_offset_minutes(row.get("release_at"), origin)
+            )
         release_slack = max(0, latest_release - baseline)
         return max(
             baseline
@@ -895,7 +899,10 @@ class CpSatFjspScheduler:
             + transport_lag
             + release_slack
             + 240,
-            total_duration * 2 + outsource_lead + transport_lag + 240,
+            max(total_duration * 2, latest_release + total_duration)
+            + outsource_lead
+            + transport_lag
+            + 240,
         )
 
     @staticmethod

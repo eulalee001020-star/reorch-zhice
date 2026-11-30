@@ -56,7 +56,7 @@ python benchmark/scripts/run_llm_agent_offline_eval.py
 | 指标 | 结果 |
 | --- | --- |
 | incident type accuracy | 1.0000 |
-| incident resource accuracy | 1.0000 |
+| incident resource accuracy | 0.7500 |
 | rule candidate type accuracy | 1.0000 |
 | feedback reason accuracy | 1.0000 |
 | llm_call_count | 0 |

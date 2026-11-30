@@ -41,9 +41,6 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["supply"])
 
-# Compatibility cache for local-demo reset; durable reads use the operational store.
-_supply_store: dict[str, SupplySnapshot] = {}
-
 
 def current_supply() -> SupplySnapshot | None:
     """Read the durable head so restarts and other workers see committed imports."""
@@ -100,7 +97,6 @@ async def create_supply_snapshot(body: SupplySnapshot) -> SupplySnapshot:
         )
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    _supply_store[str(body.supply_snapshot_id)] = body
     logger.info("Supply snapshot stored: %s", body.supply_snapshot_id)
     return body
 

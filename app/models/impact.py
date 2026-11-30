@@ -65,6 +65,7 @@ class ImpactReport(ReOrchModel):
     affected_resource_ids: list[str] = Field(default_factory=list)
     delivery_risk_distribution: dict[DeliveryRiskLevel, int] = Field(default_factory=dict)
     estimated_total_delay_minutes: float = 0.0
+    requires_rescheduling: bool = False
     is_degraded_mode: bool = False
     degraded_reason: str | None = None
     severity_upgraded: bool = False

@@ -5,13 +5,17 @@ absent, so one process is enough to show the loop end to end. The walks drive
 the same HTTP routes the frontend calls, which makes them both the local demo
 and a regression check that the dependency-free path keeps working.
 
-Two scenarios are provided:
+Four scenarios are provided:
 
 ``equipment``
     A machine fails for four hours in the middle of the shift.
 ``material``
     A supplier slips an inbound order to the next morning; an approved
     substitute is in stock.
+``rush``
+    A newly approved order must share the current production capacity.
+``rework``
+    A failed inspection requires rework before packing.
 """
 
 from __future__ import annotations
@@ -109,7 +113,7 @@ class DemoResult:
         risk = self.risk_distribution
         lines = [
             f"异常事件      {self.incident_id}（决策时点 {self.decision_time}）",
-            f"若只等待      {self.affected_work_orders} 张工单 / {self.affected_operations} 道工序受影响，"
+            f"基准方案      {self.affected_work_orders} 张工单 / {self.affected_operations} 道工序受影响，"
             f"完工合计推迟 {self.wait_total_delay_minutes:.0f} 分钟；"
             f"超期 {risk.get('breach', 0)} 张，预警 {risk.get('warning', 0)} 张"
             + (f"；严重度升级为 {self.upgraded_severity}" if self.upgraded_severity else ""),
@@ -128,10 +132,8 @@ class DemoResult:
 def reset_in_memory_state() -> None:
     """Clear the API's in-memory working stores so a walk starts from nothing."""
     from app.api.analysis import _impact_report_cache, _snapshot_store, _strategy_cache
-    from app.api.dispatch import _dispatch_store
     from app.api.incidents import _incident_store
     from app.api.solver import _candidate_plans_store, _plan_index, _recommendation_store
-    from app.api.supply import _supply_store
 
     for store in (
         _incident_store,
@@ -141,8 +143,6 @@ def reset_in_memory_state() -> None:
         _candidate_plans_store,
         _plan_index,
         _recommendation_store,
-        _supply_store,
-        _dispatch_store,
     ):
         store.clear()
 
@@ -159,12 +159,15 @@ async def _call(client: httpx.AsyncClient, method: str, path: str, **kwargs: Any
     return response.json()
 
 
-async def _seed_schedule(client: httpx.AsyncClient, data_dir: Path, captured_at: datetime) -> None:
+async def _seed_schedule(client: httpx.AsyncClient, data_dir: Path, captured_at: datetime) -> str:
     snapshot = await CSVAdapter(data_dir).fetch_current_schedule(workshop_id=DEMO_WORKSHOP)
     # The demo schedule is dated; capture it at the incident time so that
     # "already started" and "still to do" mean what they would on the day.
     snapshot.captured_at = captured_at
-    await _call(client, "POST", "/schedule-snapshots", json=snapshot.model_dump(mode="json"))
+    imported = await _call(
+        client, "POST", "/schedule-snapshots", json=snapshot.model_dump(mode="json")
+    )
+    return imported["snapshot_id"]
 
 
 async def _seed_supply(client: httpx.AsyncClient, data_dir: Path, captured_at: datetime) -> None:
@@ -249,6 +252,8 @@ def _summarise_candidates(plans: list[dict], recommendation: dict) -> list[Candi
         solver = chain["solver_name"]
         is_baseline = solver == "right_shift_baseline"
         label = SOLVER_LABELS.get(solver, "重排")
+        if is_baseline and chain["key_parameters"].get("reference_mode") == "append_rush_order":
+            label = "急单排队尾"
         if option and not is_baseline:
             label = f"重排·{MATERIAL_OPTION_LABELS.get(option, option)}"
         moved = sum(
@@ -343,3 +348,71 @@ async def walk_material(client: httpx.AsyncClient, data_dir: Path = DEMO_DATA_DI
         f"已批准替代料：{'、'.join(substitutes) if substitutes else '无'}",
     ]
     return await _walk_incident(client, "material", incident_id, supply_summary)
+
+
+async def seed_approved_work(
+    client: httpx.AsyncClient, scenario: str, data_dir: Path = DEMO_DATA_DIR
+) -> str:
+    """Post an explicit planning or quality approval and pin it to a snapshot."""
+    is_rush = scenario == "rush"
+    occurred_at = datetime.fromisoformat(
+        "2026-05-14T13:10:00+08:00" if is_rush else "2026-05-14T16:20:00+08:00"
+    )
+    snapshot_id = await _seed_schedule(client, data_dir, occurred_at)
+    approved_at = occurred_at.isoformat()
+    if is_rush:
+        details = {
+            "product_name": "Synthetic priority axle",
+            "due_date": "2026-05-14T16:15:00+08:00",
+            "route": [
+                {
+                    "operation_id": "RUSH-CNC",
+                    "resource_id": "M-03",
+                    "duration_minutes": 40,
+                    "material_ready_at": "2026-05-14T13:20:00+08:00",
+                },
+                {
+                    "operation_id": "RUSH-QC",
+                    "resource_id": "M-06",
+                    "duration_minutes": 20,
+                    "material_ready_at": approved_at,
+                },
+            ],
+        }
+    else:
+        details = {
+            "after_operation_id": "OP-DEMO-001-30",
+            "rework": {
+                "operation_id": "REWORK-001",
+                "resource_id": "M-04",
+                "duration_minutes": 65,
+                "material_ready_at": "2026-05-14T16:30:00+08:00",
+            },
+        }
+    incident = await _call(
+        client,
+        "POST",
+        "/incidents",
+        json={
+            "incident_type": "rush_order" if is_rush else "quality_rework",
+            "occurred_at": approved_at,
+            "workshop_id": DEMO_WORKSHOP,
+            "resource_id": "WO-DEMO-RUSH" if is_rush else "WO-DEMO-001",
+            "report_source": "manual",
+            "source_system": "sandbox_demo",
+            "raw_payload": {
+                "schedule_snapshot_id": snapshot_id,
+                "approval_ref": f"synthetic-approval:{scenario}",
+                **details,
+            },
+        },
+    )
+    return incident["incident_id"]
+
+
+async def walk_rush(client: httpx.AsyncClient) -> DemoResult:
+    return await _walk_incident(client, "rush", await seed_approved_work(client, "rush"), [])
+
+
+async def walk_rework(client: httpx.AsyncClient) -> DemoResult:
+    return await _walk_incident(client, "rework", await seed_approved_work(client, "rework"), [])

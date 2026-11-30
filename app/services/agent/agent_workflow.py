@@ -981,7 +981,14 @@ class AgentOrchestrator:
         user_id: str | None,
     ) -> AgentDecisionFlowResponse:
         incident = await _load_incident(request.incident_id)
-        snapshot = await _load_latest_snapshot()
+        from app.api.analysis import approved_snapshot
+
+        snapshot = (
+            await _run_stage(
+                "snapshot", approved_snapshot(incident), settings.agent.impact_timeout_seconds
+            )
+            or await _load_latest_snapshot()
+        )
         run_id = f"agent_run_{uuid4().hex}"
         input_fingerprint = _workflow_fingerprint(request, incident, snapshot)
         snapshot_ref = (

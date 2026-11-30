@@ -15,6 +15,7 @@ from app.models.schedule import ScheduleSnapshot
 from app.models.solver import CandidatePlan
 from app.models.supply import SupplySnapshot
 from app.services.intake.impact_analysis_engine import ImpactAnalysisEngine
+from app.services.intake.inserted_work import INSERTED_WORK_TYPES, RecoveryInputError
 from app.services.intake.recovery_context import incident_duration_minutes
 from app.services.intake.recovery_planning import (
     MATERIAL_OPTION_SUBSTITUTE,
@@ -80,12 +81,18 @@ async def analyze_incident_impact(
     nothing left to replan.
     """
     engine = ImpactAnalysisEngine()
-    if snapshot is None or not snapshot.work_orders:
+    if snapshot is None:
+        if incident.incident_type in INSERTED_WORK_TYPES:
+            raise RecoveryInputError(
+                "Import the approved schedule snapshot before analyzing the incident"
+            )
+        return await engine.analyze(incident, snapshot)
+    if not snapshot.work_orders and incident.incident_type not in INSERTED_WORK_TYPES:
         return await engine.analyze(incident, snapshot)
     prepared = prepare_for_incident(incident, snapshot)
     if prepared.context is None:
         return await engine.analyze(incident, snapshot)
-    return await engine.analyze_recovery(incident, snapshot, prepared.context)
+    return await engine.analyze_recovery(incident, prepared.snapshot, prepared.context)
 
 
 async def solve_with_recovery(
@@ -153,6 +160,7 @@ async def solve_with_recovery(
                 parameters = plan.solver_chain.key_parameters
                 parameters["decision_time"] = variant.context.decision_time.isoformat()
                 parameters["frozen_history_operations"] = len(variant.frozen_operation_ids)
+                parameters.update(variant.context.approved_work_trace())
                 if variant.material_option:
                     parameters["material_option"] = variant.material_option
                     if variant.material_option == MATERIAL_OPTION_SUBSTITUTE:

@@ -66,6 +66,7 @@ def right_shift(
     resource_windows: dict[str, list[tuple[datetime, datetime]]],
     material_release: dict[str, datetime | None],
     frozen_operation_ids: set[str],
+    inserted_operation_ids: frozenset[str] = frozenset(),
 ) -> dict[str, ShiftedOperation]:
     """Push every operation as little as the disruption forces it to move.
 
@@ -77,7 +78,19 @@ def right_shift(
     if not operations:
         return {}
     plan_end = max(op.end_time for op in operations)
-    ordered = sorted(operations, key=lambda op: (op.start_time, op.operation_id))
+    ordered = sorted(
+        operations,
+        key=lambda op: (
+            op.start_time,
+            op.operation_id not in inserted_operation_ids,
+            op.operation_id,
+        ),
+    )
+    inserted_release = {
+        row["operation_id"]: datetime.fromisoformat(str(row["release_at"]))
+        for row in (snapshot.raw_data or {}).get("operation_release_constraints") or []
+        if row["operation_id"] in inserted_operation_ids
+    }
     planned_end = {op.operation_id: op.end_time for op in operations}
 
     result: dict[str, ShiftedOperation] = {}
@@ -104,6 +117,7 @@ def right_shift(
                     start, cause = max(start, plan_end), "unresolved_material"
                 elif release > start:
                     start, cause = release, "material"
+            start = max(start, inserted_release.get(op.operation_id, start))
             moved = True
             while moved:
                 moved = False

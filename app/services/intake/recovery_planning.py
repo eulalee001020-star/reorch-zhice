@@ -23,6 +23,7 @@ from app.models.supply import MaterialImpact, MaterialShortageEvent, SupplySnaps
 from app.services.constraints.operational_constraint_validator import (
     OperationalConstraintValidator,
 )
+from app.services.intake.inserted_work import insert_approved_work
 from app.services.intake.recovery_context import (
     RecoveryContext,
     apply_recovery_context,
@@ -91,6 +92,7 @@ def prepare_recovery(
     Without a context (nothing left to replan) the original snapshot is
     returned unchanged and callers fall back to their legacy behaviour.
     """
+    snapshot, inserted_releases = insert_approved_work(incident, snapshot)
     material_rows: list[dict] | None = None
     material_impact: MaterialImpact | None = None
     material_option: str | None = None
@@ -114,7 +116,9 @@ def prepare_recovery(
         )
         material_rows = material_availability_rows(kit)
 
-    context = build_recovery_context(incident, snapshot, material_rows=material_rows)
+    context = build_recovery_context(
+        incident, snapshot, material_rows=material_rows, inserted_releases=inserted_releases
+    )
     if context is None:
         return PreparedRecovery(context=None, snapshot=snapshot)
     return PreparedRecovery(
@@ -139,12 +143,18 @@ def baseline_candidate(prepared: PreparedRecovery) -> CandidatePlan | None:
     if context is None:
         return None
     snapshot = prepared.snapshot
+    reference_mode = (
+        "append_rush_order"
+        if context.incident_type == IncidentType.RUSH_ORDER.value
+        else "right_shift"
+    )
     shifted = right_shift(
         snapshot,
         decision_time=context.decision_time,
         resource_windows=context.windows_by_resource(),
         material_release=context.material_release_by_operation(),
         frozen_operation_ids=set(context.frozen_operation_ids),
+        inserted_operation_ids=context.inserted_operation_ids,
     )
     work_orders: list[WorkOrder] = []
     moved = 0
@@ -186,10 +196,15 @@ def baseline_candidate(prepared: PreparedRecovery) -> CandidatePlan | None:
                 "decision_time": context.decision_time.isoformat(),
                 "moved_operations": moved,
                 "role": "reference",
+                "reference_mode": reference_mode,
+                **context.approved_work_trace(),
             },
             search_budget_seconds=0.0,
             constraint_validation_result="feasible",
-            stages=["只顺延不调整", "独立全量约束校验"],
+            stages=[
+                "急单排队尾" if reference_mode == "append_rush_order" else "只顺延不调整",
+                "独立全量约束校验",
+            ],
         ),
         feasibility_status="feasible",
         solver_metadata=SolverMetadata(solve_time_seconds=0.0, iteration_count=0),

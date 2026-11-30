@@ -22,6 +22,7 @@ from app.models.impact import ImpactReport
 from app.models.incident import Incident
 from app.models.schedule import ScheduleSnapshot
 from app.models.strategy import StrategyRecommendation
+from app.services.intake.inserted_work import RecoveryInputError, parse_inserted_work
 from app.services.intake.recovery_flow import (
     DEFAULT_WAIT_MINUTES,
     analyze_incident_impact,
@@ -35,6 +36,7 @@ from app.services.storage.persistence import (
     fetch_any_snapshot,
     fetch_impact_report,
     fetch_incident,
+    fetch_snapshot,
     fetch_strategy_recommendation,
     persist_impact_report,
     persist_schedule_snapshot,
@@ -64,6 +66,28 @@ async def current_snapshot() -> ScheduleSnapshot | None:
     return snapshot
 
 
+async def approved_snapshot(incident: Incident) -> ScheduleSnapshot | None:
+    """Read the exact snapshot pinned by a structured route approval."""
+    approved = parse_inserted_work(incident.incident_type, incident.raw_payload)
+    if approved is None:
+        return None
+    snapshot_id = approved.schedule_snapshot_id
+    snapshot = _snapshot_store.get(str(snapshot_id))
+    if snapshot is None:
+        snapshot = await fetch_snapshot(snapshot_id)
+        if snapshot is None:
+            raise RecoveryInputError("Approved schedule snapshot is unavailable")
+        _snapshot_store[str(snapshot_id)] = snapshot
+    return snapshot
+
+
+async def snapshot_for_incident(incident: Incident) -> ScheduleSnapshot | None:
+    try:
+        return await approved_snapshot(incident) or await current_snapshot()
+    except RecoveryInputError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 def prepare_incident_recovery(
     incident: Incident,
     snapshot: ScheduleSnapshot,
@@ -77,7 +101,7 @@ def prepare_incident_recovery(
     """
     try:
         return prepare_for_incident(incident, snapshot, allow_substitutes=allow_substitutes)
-    except ShortageEventError as exc:
+    except (ShortageEventError, RecoveryInputError) as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
         ) from exc
@@ -145,19 +169,11 @@ async def get_impact_report(incident_id: UUID) -> ImpactReport:
             detail=f"Incident {incident_id} not found",
         )
 
-    # Find a matching snapshot — pick the first available one for MVP
-    snapshot: ScheduleSnapshot | None = None
-    for snap in _snapshot_store.values():
-        snapshot = snap
-        break
-    if snapshot is None:
-        snapshot = await fetch_any_snapshot()
-        if snapshot is not None:
-            _snapshot_store[str(snapshot.snapshot_id)] = snapshot
+    snapshot = await snapshot_for_incident(incident)
 
     try:
         report = await analyze_incident_impact(incident, snapshot)
-    except ShortageEventError as exc:
+    except (ShortageEventError, RecoveryInputError) as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
         ) from exc
@@ -203,21 +219,18 @@ async def get_strategy(
     else:
         report = _impact_report_cache[cache_key]
 
-    if estimated_repair_time_minutes is None:
-        from app.api.incidents import _incident_store
+    from app.api.incidents import _incident_store
 
-        incident = _incident_store.get(cache_key)
+    incident = _incident_store.get(cache_key)
+    if estimated_repair_time_minutes is None:
         estimated_repair_time_minutes = (
             expected_wait_minutes(incident, report)
             if incident is not None
             else DEFAULT_WAIT_MINUTES
         )
 
-    # Determine total_active_work_orders from snapshot
-    total_active_work_orders = 0
-    for snap in _snapshot_store.values():
-        total_active_work_orders = len(snap.work_orders)
-        break
+    snapshot = await snapshot_for_incident(incident) if incident else await current_snapshot()
+    total_active_work_orders = len(snapshot.work_orders) if snapshot else 0
 
     # Use empty similar_cases and default PreferenceProfile for MVP
     similar_cases: list = []

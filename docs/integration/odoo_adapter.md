@@ -29,6 +29,10 @@
 
 Odoo 的时间是不带时区的 UTC 字符串，空值是 `False`，多对一字段是 `[id, 显示名]`。这三点在适配器里统一处理。
 
+## 实例验证
+
+[隔离 Odoo 18 Community 联调记录](odoo_sandbox_validation.md)包含制造、物料、确认后改期与默认 dry-run 的验证过程。Odoo 19 JSON-2 有协议样例测试。
+
 ## 版本差异
 
 计划时间字段在 17 版改过名。默认值按 17 及以后，其他版本用 `OdooFieldNames` 覆盖：

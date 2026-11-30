@@ -30,12 +30,23 @@ SOURCE_REF_PREFIX = "incident"
 class RecoveryContext:
     incident_id: str
     decision_time: datetime
+    incident_type: str = ""
     resource_windows: list[dict] = field(default_factory=list)
     release_rows: list[dict] = field(default_factory=list)
     material_rows: list[dict] = field(default_factory=list)
     frozen_operation_ids: list[str] = field(default_factory=list)
     interrupted_operation_ids: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    inserted_operation_ids: frozenset[str] = frozenset()
+    approval_ref: str | None = None
+
+    def approved_work_trace(self) -> dict:
+        if not self.inserted_operation_ids:
+            return {}
+        return {
+            "inserted_operation_ids": sorted(self.inserted_operation_ids),
+            "approval_ref": self.approval_ref,
+        }
 
     def windows_by_resource(self) -> dict[str, list[tuple[datetime, datetime]]]:
         windows: dict[str, list[tuple[datetime, datetime]]] = {}
@@ -83,6 +94,7 @@ def build_recovery_context(
     snapshot: ScheduleSnapshot,
     *,
     material_rows: list[dict] | None = None,
+    inserted_releases: list[dict] | None = None,
 ) -> RecoveryContext | None:
     """Build the context, or ``None`` when the schedule has nothing left to replan."""
     operations = [op for wo in snapshot.work_orders for op in wo.operations]
@@ -132,15 +144,19 @@ def build_recovery_context(
         for op in operations
         if op.operation_id not in frozen_set
     ]
+    inserted_releases = inserted_releases or []
     return RecoveryContext(
         incident_id=str(incident.incident_id),
         decision_time=decision_time,
+        incident_type=incident.incident_type,
         resource_windows=windows,
-        release_rows=release_rows,
+        release_rows=[*release_rows, *inserted_releases],
         material_rows=list(material_rows or []),
         frozen_operation_ids=sorted(frozen),
         interrupted_operation_ids=sorted(interrupted),
         notes=notes,
+        inserted_operation_ids=frozenset(row["operation_id"] for row in inserted_releases),
+        approval_ref=inserted_releases[0]["source_ref"] if inserted_releases else None,
     )
 
 
@@ -176,9 +192,11 @@ def apply_recovery_context(
         raw["material_availability"] = [*kept, *context.material_rows]
     raw["recovery_context"] = {
         "incident_id": context.incident_id,
+        "incident_type": context.incident_type,
         "decision_time": context.decision_time.isoformat(),
         "frozen_operation_ids": context.frozen_operation_ids,
         "interrupted_operation_ids": context.interrupted_operation_ids,
         "notes": context.notes,
+        **context.approved_work_trace(),
     }
     return snapshot.model_copy(update={"raw_data": raw})

@@ -196,17 +196,20 @@ class ImpactAnalysisEngine:
             resource_windows=context.windows_by_resource(),
             material_release=context.material_release_by_operation(),
             frozen_operation_ids=set(context.frozen_operation_ids),
+            inserted_operation_ids=context.inserted_operation_ids,
         )
         affected_ops = [
             AffectedOperation(
                 operation_id=item.operation_id,
                 work_order_id=item.work_order_id,
                 resource_id=item.resource_id,
-                is_direct=item.is_direct,
+                is_direct=item.is_direct or item.operation_id in context.inserted_operation_ids,
                 estimated_delay_minutes=round(item.delay_minutes, 2),
             )
             for item in shifted.values()
-            if item.is_direct or item.delay_minutes > 0
+            if item.is_direct
+            or item.delay_minutes > 0
+            or item.operation_id in context.inserted_operation_ids
         ]
         affected_ops.sort(key=lambda op: (not op.is_direct, op.operation_id))
         ops_by_wo: dict[str, list[AffectedOperation]] = {}
@@ -254,6 +257,7 @@ class ImpactAnalysisEngine:
             incident_id=self._to_uuid(incident.incident_id),
             schedule_snapshot_id=self._to_uuid(snapshot.snapshot_id),
             analysis_reference_time=context.decision_time,
+            requires_rescheduling=bool(context.inserted_operation_ids),
             affected_work_orders=affected_work_orders,
             affected_operations=affected_ops,
             affected_resource_ids=sorted({op.resource_id for op in affected_ops}),

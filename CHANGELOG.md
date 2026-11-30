@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-11-30 - AI application portfolio
+
+- Added approved rush order and quality rework events to the recovery workflow, with confirmation checks and draft-only execution.
+- Integrated durable supply and dispatch snapshots, isolated Odoo 18 integration, and a calibration example.
+- Consolidated the public README and documented the current workflow, contracts and evidence in the AI application portfolio.
+
 ## 2026-07-27 - Portfolio Release
 
 - Added a deployable interactive decision-workbench Demo.
